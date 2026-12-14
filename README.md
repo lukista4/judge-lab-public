@@ -1,7 +1,55 @@
 # judge-lab
 
-Tooling from a project that trains and evaluates LLM judges for olympiad-level mathematical proofs: LoRA adapters on Qwen3.5-9B,
-read by a judge that thinks (uncapped, up to a 65,536-token slot) and then emits a structured verdict (first error, severity, score).
+judge-lab helps you evaluate language models that grade mathematical proofs. You can check whether swapping
+the order of two texts changes a judge’s preference, compare model grades with human marks, and test whether
+a faster inference engine preserves the original reader’s verdicts.
+
+## Quick start
+
+From the repository root, run the [synthetic demo](examples/demo_judge_checks.py) with Python 3.10 or newer.
+It uses only the standard library and makes no model calls.
+
+```sh
+python examples/demo_judge_checks.py
+```
+
+The demo presents 30 pairs of texts in both orders. In 24 pairs one copy has been modified, including six
+with extra padding. The remaining six pairs contain identical copies. Check the first four lines against this output.
+
+```text
+1. judge validity: 30 pairs, 60 orders, leakage problems: 0
+   oracle    USABLE      R1=24 R2=0 R3=6 R4=0 R5=0
+   position  NOT USABLE  R1=0 R2=0 R3=0 R4=0 R5=24
+   length    NOT USABLE  R1=6 R2=6 R3=0 R4=0 R5=0
+```
+
+- The oracle knows the answer key and picks the intact text in all 24 modified pairs (`R1=24`).
+- The position judge always picks the first text. Its choice flips on all 24 modified pairs (`R5=24`).
+- The length judge consistently prefers the padded copy. It misses all six padding cases (`R3=0`).
+
+See [the five scoring rules](docs/JUDGE_RELIABILITY.md) for what `USABLE` means on these examples.
+The rest of the demo covers grader calibration, planted flaws and damaged problem statements.
+
+## Running the CPU tests
+
+In a virtual environment, install the package with NumPy and pytest, then run the suite from the repository root.
+
+```sh
+python -m pip install -e '.[test]'
+python -m pytest -q
+```
+
+The tests use synthetic data and fake engines. If PyTorch is absent, pytest skips the tests that require it.
+PyTorch, tokenizers and vLLM are optional extras. The suite needs no GPU, model weights or external dataset.
+
+For changes to the scoring rules, start with [the judge validity tests](tests/test_judge_validity.py).
+If you find a discrepancy, include a small synthetic example, the command you ran and the expected and actual verdicts.
+
+## What’s included
+
+The original project uses LoRA adapters on Qwen3.5-9B to train and evaluate judges for olympiad-level
+mathematical proofs. The judge reasons without a separate cap within a 65,536-token context and returns a
+structured verdict with the first error, its severity and a score.
 
 This repository contains the parts that are general and can be published:
 
@@ -85,17 +133,10 @@ Dropped from the original working code: the reader and replay CLI drivers and th
 unpublished reference reader kit (journaling, model loading, input pinning). Hard-coded pins to private files became CLI arguments.
 `examples/run_reader.sbatch` shows the batch-job pattern with a placeholder reader command.
 
-## Quick start
+## Results from the original experiments
 
-```
-pip install -e .[test]          # numpy + pytest; torch / tokenizers / vllm are optional extras
-python -m pytest -q             # CPU only; tests needing torch are skipped when it is absent
-```
-
-All tests run on CPU against fakes: a scripted `FakeEngine`, a tiny bf16 model for the capture hooks, a fake vLLM logits-processor
-module tree, and synthetic read panels at a realistic noise level for the statistical gates. No GPU, model or dataset is needed.
-
-## Status (honest)
+The CPU demos use synthetic inputs. The results below come from separate experiments with models and data
+outside this repository. The status of each experiment reflects the original report.
 
 - The vLLM reader has run production-shaped read shards on L40S GPUs. Its use in the deciding evaluation is gated by the
   equivalence kit; that decision was still open at the time of writing.
@@ -105,9 +146,9 @@ module tree, and synthetic read panels at a realistic noise level for the statis
   never mixed inside one comparison.
 - Stage 1 (distributional, blind), BASE arm: PASS on 720 calls / 360 proofs / 78 problems. This is an equivalence-test outcome, not a
   judge-quality result. The ADAPTER-arm Stage 1 was pending at the time of writing.
-- Judge-gain results are **not reported here**: the final pre-registered evaluation is pending.
+- Judge-gain results are **not reported here**: the final pre-registered evaluation was pending.
 
-## Engineering results (measured unless labelled)
+### Engineering results (measured unless labelled)
 
 | item | value |
 |---|---|
@@ -120,7 +161,7 @@ module tree, and synthetic read panels at a realistic noise level for the statis
 Details, sources of each number and projected levers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 Method: [docs/METHODOLOGY.md](docs/METHODOLOGY.md). Equivalence tests: [docs/READER_EQUIVALENCE.md](docs/READER_EQUIVALENCE.md).
 
-## Judge and grader results
+### Judge and grader results
 
 Every row carries a label (MEASURED / DERIVED). Marks given by models are model judgements, not human ground truth.
 Regimes and sources are in the linked docs.
@@ -146,8 +187,8 @@ This work is run as a human-directed, AI-agent-executed workflow.
 
 - **My role:** I set the goals, priorities, constraints and budgets, chose what to pursue or drop, ran it on my own hardware and accounts, and made the key decisions.
 - **The agents' role:** most of the code, experiment runs, analysis and documentation were produced by AI agents:
-  - Anthropic Claude (Claude Code) wrote most code and docs; commits carry a `Co-Authored-By: Claude` trailer;
-  - OpenAI GPT models via Codex did code and statistics reviews;
+  - Anthropic Claude (Claude Code) wrote most of the code and documentation. The first two commits credit Claude.
+  - OpenAI GPT models via Codex reviewed code and statistics. ChatGPT helped write and verify the quick start.
   - Google Gemini did design and code reviews.
 - **Models as instruments:** several model families (including Mistral-hosted models) were also used as graders. Those grades are model judgements, not human ground truth, and are labelled as such.
 - **Checks:** results were checked by automated tests and by reviews from a different model family than the author's. An AI review is not an expert human review; where only one agent checked something, it says so.
